@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BotArena — Replayable Delivery Duel</title>
+<style>
+  :root{
+    --bg:#0b0f1a; --panel:#121a2e; --panel2:#0f1626; --line:#22304f;
+    --ink:#e8eefc; --muted:#93a4c7; --cyan:#22d3ee; --amber:#fbbf24;
+    --green:#34d399; --red:#fb7185; --violet:#a78bfa;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:radial-gradient(1200px 700px at 20% -10%,#16264d 0%,var(--bg) 55%);color:var(--ink);
+    font-family:ui-sans-system,system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;min-height:100vh;padding:18px}
+  header{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;justify-content:space-between;max-width:1280px;margin:0 auto 14px}
+  h1{font-size:30px;letter-spacing:.5px}
+  h1 .a{color:var(--cyan)} h1 .b{color:var(--amber)}
+  .sub{color:var(--muted);font-size:14px;max-width:640px}
+  .badge{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:6px 12px;font-size:13px;color:var(--muted)}
+  .badge b{color:var(--green)}
+  main{max-width:1280px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px}
+  @media(max-width:960px){main{grid-template-columns:1fr}}
+  .card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:16px;padding:14px;
+    box-shadow:0 18px 40px rgba(0,0,0,.35)}
+  canvas{width:100%;height:auto;display:block;border-radius:12px;background:#0a1222}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+  button{background:#1b2a4a;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 14px;
+    font-size:14px;cursor:pointer;transition:.15s}
+  button:hover{border-color:var(--cyan);transform:translateY(-1px)}
+  button.primary{background:linear-gradient(90deg,#0e7490,#155e75);border-color:var(--cyan);font-weight:700}
+  button.warn{border-color:#7c5a10}
+  button.on{background:#155e75;border-color:var(--cyan)}
+  .score{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+  .bot{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:rgba(255,255,255,.02)}
+  .bot h3{font-size:15px;margin-bottom:4px}
+  .bot .money{font-size:26px;font-weight:800}
+  .bot small{color:var(--muted);display:block;line-height:1.5}
+  .cyan{color:var(--cyan)} .amber{color:var(--amber)}
+  label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
+  select,input[type=number]{width:100%;background:#0b1324;color:var(--ink);border:1px solid var(--line);
+    border-radius:9px;padding:8px;font-size:14px}
+  input[type=range]{width:100%;accent-color:var(--cyan)}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .val{color:var(--ink);font-weight:700}
+  #log{height:190px;overflow-y:auto;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;
+    line-height:1.55;background:#070d1a;border:1px solid var(--line);border-radius:10px;padding:9px;color:#b9c8e8}
+  #log .win{color:var(--green)} #log .bad{color:var(--red)} #log .sys{color:var(--violet)}
+  .how{font-size:13px;color:var(--muted);line-height:1.65;margin-top:10px}
+  .how b{color:var(--ink)}
+  #banner{display:none;margin-top:12px;text-align:center;font-size:19px;font-weight:800;padding:12px;
+    border-radius:12px;border:1px solid var(--green);background:rgba(52,211,153,.1)}
+  .hash{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--muted);word-break:break-all;margin-top:8px}
+  footer{max-width:1280px;margin:14px auto 0;color:var(--muted);font-size:12.5px;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1><span class="a">Bot</span><span class="b">Arena</span></h1>
+    <p class="sub">Two autonomous courier bots. One city. Every delivery order is auctioned live —
+      bid smart, route fast, deliver before the deadline. Fully deterministic: same seed + same strategies = same match, every replay.</p>
+  </div>
+  <div class="badge">Deterministic engine · <b>seed-locked replay</b> · offline single file</div>
+</header>
+
+<main>
+  <section class="card">
+    <canvas id="cv" width="960" height="640"></canvas>
+    <div id="banner"></div>
+    <div class="toolbar">
+      <button id="btnPlay" class="primary">▶ Start match</button>
+      <button id="btnPause">⏸ Pause</button>
+      <button id="btnSpeed">Speed ×1</button>
+      <button id="btnFF">⏩ Simulate to end</button>
+      <button id="btnReplay" class="warn">↺ Replay (verify)</button>
+      <button id="btnRematch">🎲 Rematch (new seed)</button>
+    </div>
+    <div class="hash" id="hashLine">Match hash: —</div>
+    <p class="how"><b>How it works:</b> Orders spawn on a seed-generated schedule (◆ pickup → ● drop-off, payout shown).
+      Both bots submit sealed bids based on their strategy; the winner pays its bid, drives the route, and banks
+      <b>payout − bid − travel cost</b> on delivery. Miss a deadline and you eat a $3 penalty.
+      Open orders are re-auctioned with a payout bonus. Most profit after 1,800 ticks wins.</p>
+  </section>
+
+  <aside class="card">
+    <div class="score">
+      <div class="bot"><h3 class="cyan">🤖 ATLAS (cyan)</h3><div class="money" id="moneyA">$0.00</div><small id="statsA">—</small></div>
+      <div class="bot"><h3 class="amber">🤖 VEGA (amber)</h3><div class="money" id="moneyB">$0.00</div><small id="statsB">—</small></div>
+    </div>
+
+    <label>Match seed (deterministic)</label>
+    <div class="row">
+      <input type="number" id="seed" value="20261228">
+      <button id="btnSeed">Apply seed</button>
+    </div>
+
+    <label>ATLAS strategy</label>
+    <select id="stratA"></select>
+    <label>VEGA strategy</label>
+    <select id="stratB"></select>
+
+    <label>ATLAS bid aggression <span class="val" id="aggAv">1.00×</span></label>
+    <input type="range" id="aggA" min="40" max="160" value="100">
+    <label>VEGA bid aggression <span class="val" id="aggBv">1.00×</span></label>
+    <input type="range" id="aggB" min="40" max="160" value="100">
+    <label>Reserve margin — skip orders worth less than <span class="val" id="resv">$2</span></label>
+    <input type="range" id="reserve" min="0" max="10" value="2">
+
+    <label>Match log</label>
+    <div id="log"></div>
+
+    <p class="how"><b>Strategies:</b><br>
+      <b>Greedy Nearest</b> — bids hard on close pickups, ignores thin margins.<br>
+      <b>Profit Hunter</b> — only chases high value-density orders, bids conservatively.<br>
+      <b>Balanced Dispatcher</b> — weighs payout, distance and deadline evenly.<br>
+      <b>Deadline Sniper</b> — lowballs early, pounces when re-auction bonuses grow.<br>
+      Tune aggression + reserve, then hit <b>Replay</b>: the engine re-runs the identical match and verifies the final hash matches.</p>
+  </aside>
+</main>
+<footer>BotArena · original single-file build · no network, no assets — pure deterministic simulation</footer>
+
+<script>
+"use strict";
+/* ================= Deterministic core (also runnable under Node) ================= */
+const GRID_W = 24, GRID_H = 16, MATCH_TICKS = 1800, BOT_SPEED = 0.17;
+const TRAVEL_RATE = 0.35, MISS_PENALTY = 3;
+
+function mulberry32(seed){
+  let a = seed >>> 0;
+  return function(){
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const manhattan = (x1,y1,x2,y2)=>Math.abs(x1-x2)+Math.abs(y1-y2);
+const clamp = (v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+const r2 = v=>Math.round(v*100)/100;
+
+const STRATEGIES = {
+  greedy:  {name:"Greedy Nearest",      distW:1.6, valueW:0.7, bidF:0.68, queuePenalty:2,  patience:0},
+  profit:  {name:"Profit Hunter",       distW:0.8, valueW:1.7, bidF:0.44, queuePenalty:6,  patience:1},
+  balanced:{name:"Balanced Dispatcher", distW:1.0, valueW:1.0, bidF:0.54, queuePenalty:4,  patience:0},
+  sniper:  {name:"Deadline Sniper",     distW:0.9, valueW:1.2, bidF:0.30, queuePenalty:3,  patience:3}
+};
+
+class BotArenaSim{
+  constructor(seed, cfgA, cfgB){
+    this.seed = seed|0;
+    this.tick = 0; this.done = false; this.log = [];
+    const rng = mulberry32(this.seed);
+    // Pre-generate the full order schedule from the seed => replay-identical.
+    this.orders = []; let id = 1;
+    for(let t = 20; t < MATCH_TICKS - 260; t += 68){
+      const batch = 1 + Math.floor(rng()*2);           // 1-2 orders per wave
+      for(let i=0;i<batch;i++){
+        const px = Math.floor(rng()*GRID_W), py = Math.floor(rng()*GRID_H);
+        let dx = Math.floor(rng()*GRID_W), dy = Math.floor(rng()*GRID_H);
+        if(manhattan(px,py,dx,dy) < 5){ dx = (dx+9)%GRID_W; dy = (dy+6)%GRID_H; }
+        const dist = manhattan(px,py,dx,dy);
+        const payout = r2(13 + dist*0.95 + rng()*11);
+        this.orders.push({id:id++, spawn:t+Math.floor(rng()*18),
+          px,py,dx,dy,payout,basePayout:payout,
+          deadline:t+520+Math.floor(rng()*300), status:"scheduled",
+          owner:-1, bid:0, travel:0, auctions:0, nextAuction:0});
+      }
+    }
+    const mkBot=(name,x,y,cfg)=>({name,x,y,cfg,queue:[],current:null,phase:null,
+      profit:0,delivered:0,missed:0,won:0,bidSpend:0,distance:0,trail:[]});
+    this.bots = [mkBot("ATLAS",3,3,cfgA), mkBot("VEGA",GRID_W-4,GRID_H-4,cfgB)];
+    this.say("sys","Match seeded #"+this.seed+" — "+this.orders.length+" orders scheduled.");
+  }
+  say(cls,msg){ this.log.push({tick:this.tick,cls,msg}); }
+  estimate(bot,o){
+    const s = STRATEGIES[bot.cfg.strategy];
+    const d1 = manhattan(bot.x,bot.y,o.px,o.py), d2 = manhattan(o.px,o.py,o.dx,o.dy);
+    const queueLoad = bot.queue.length + (bot.current?1:0);
+    const cost = (d1*s.distW + d2) * TRAVEL_RATE + queueLoad*s.queuePenalty;
+    const value = o.payout*s.valueW - cost;
+    return {d1,d2,cost,value,queueLoad};
+  }
+  bidFor(bot,o){
+    const s = STRATEGIES[bot.cfg.strategy];
+    const e = this.estimate(bot,o);
+    if(e.queueLoad >= 2) return 0;                              // queue full
+    if(o.auctions < s.patience && o.payout <= o.basePayout) return 0; // sniper waits for bonus
+    if(e.value < bot.cfg.reserve) return 0;                     // below reserve margin
+    const raw = Math.max(0,(o.payout - e.cost)) * s.bidF * bot.cfg.aggression;
+    return r2(clamp(raw, 0.5, o.payout*0.92));
+  }
+  auction(o){
+    o.auctions++;
+    const bids = this.bots.map(b=>this.bidFor(b,o));
+    const winner = bids[0]===bids[1] ? (bids[0]>0?0:-1) : (bids[0]>bids[1]?0:1);
+    if(winner<0 || bids[winner]<=0){
+      o.status="open"; o.nextAuction=this.tick+55;
+      o.payout=r2(o.payout*1.12);                              // re-auction bonus
+      this.say("","Order #"+o.id+" drew no bids — re-auction at $"+o.payout.toFixed(2)+".");
+      return;
+    }
+    const bot=this.bots[winner];
+    o.status="assigned"; o.owner=winner; o.bid=bids[winner];
+    bot.queue.push(o); bot.won++; bot.bidSpend=r2(bot.bidSpend+bids[winner]);
+    this.say(winner===0?"win":"win",
+      bot.name+" wins order #"+o.id+" ($"+o.payout.toFixed(2)+") bidding $"+bids[winner].toFixed(2)+
+      " vs $"+bids[1-winner].toFixed(2)+".");
+  }
+  moveBot(bot){
+    if(!bot.current){
+      bot.current = bot.queue.shift() || null;
+      bot.phase = bot.current ? "pickup" : null;
+      if(!bot.current) return;
+    }
+    const o=bot.current;
+    const tx = bot.phase==="pickup"?o.px:o.dx, ty = bot.phase==="pickup"?o.py:o.dy;
+    let step=BOT_SPEED;
+    // Drive along streets: finish x leg, then y leg.
+    const dx=tx-bot.x, dy=ty-bot.y;
+    if(Math.abs(dx)>0.001){ const m=clamp(dx,-step,step); bot.x+=m; step-=Math.abs(m); o.travel+=Math.abs(m); bot.distance+=Math.abs(m); }
+    if(step>0 && Math.abs(dy)>0.001){ const m=clamp(dy,-step,step); bot.y+=m; o.travel+=Math.abs(m); bot.distance+=Math.abs(m); }
+    bot.trail.push([bot.x,bot.y]); if(bot.trail.length>46) bot.trail.shift();
+    if(manhattan(bot.x,bot.y,tx,ty)<0.02){
+      if(bot.phase==="pickup"){ bot.phase="drop"; o.status="picked";
+        this.say("",bot.name+" picked up order #"+o.id+"."); }
+      else{
+        o.status="delivered";
+        const gain=r2(o.payout-o.bid-o.travel*TRAVEL_RATE*0.35);
+        bot.profit=r2(bot.profit+gain); bot.delivered++;
+        this.say("win",bot.name+" delivered #"+o.id+" → +$"+gain.toFixed(2)+" (bank $"+bot.profit.toFixed(2)+").");
+        bot.current=null; bot.phase=null;
+      }
+    }
+  }
+  step(){
+    if(this.done) return;
+    this.tick++;
+    for(const o of this.orders){
+      if(o.status==="scheduled" && this.tick>=o.spawn){ o.status="open"; this.auction(o); }
+      else if(o.status==="open" && this.tick>=o.nextAuction && this.tick<o.deadline){ this.auction(o); }
+      if((o.status==="assigned"||o.status==="picked"||o.status==="open") && this.tick>o.deadline){
+        const was=o.status; o.status="expired";
+        if(o.owner>=0 && was!=="open"){
+          const bot=this.bots[o.owner];
+          bot.profit=r2(bot.profit-MISS_PENALTY); bot.missed++;
+          bot.queue=bot.queue.filter(q=>q!==o);
+          if(bot.current===o){bot.current=null;bot.phase=null;}
+          this.say("bad",bot.name+" missed deadline on #"+o.id+" → −$"+MISS_PENALTY+".");
+        } else this.say("bad","Order #"+o.id+" expired unclaimed.");
+      }
+    }
+    for(const b of this.bots) this.moveBot(b);
+    if(this.tick>=MATCH_TICKS){
+      this.done=true;
+      const [a,b]=this.bots;
+      const w=a.profit===b.profit?"Draw":(a.profit>b.profit?a.name:b.name)+" wins";
+      this.say("sys","FULL TIME — ATLAS $"+a.profit.toFixed(2)+" · VEGA $"+b.profit.toFixed(2)+" · "+w+".");
+    }
+  }
+  runToEnd(){ while(!this.done) this.step(); return this; }
+  hash(){
+    const snap=JSON.stringify({
+      t:this.tick,
+      bots:this.bots.map(b=>[r2(b.profit),b.delivered,b.missed,b.won,r2(b.x),r2(b.y),r2(b.distance)]),
+      orders:this.orders.map(o=>[o.status,o.owner,o.bid])
+    });
+    let h=0x811c9dc5;
+    for(let i=0;i<snap.length;i++){ h^=snap.charCodeAt(i); h=Math.imul(h,0x01000193); }
+    return ("0000000"+(h>>>0).toString(16)).slice(-8);
+  }
+}
+if(typeof module!=="undefined" && module.exports){
+  module.exports={BotArenaSim,STRATEGIES,MATCH_TICKS};
+}
+
+/* ================= Browser UI ================= */
+if(typeof document!=="undefined"){
+  const $=id=>document.getElementById(id);
+  const cv=$("cv"), ctx=cv.getContext("2d");
+  const CW=cv.width/GRID_W, CH=cv.height/GRID_H;
+  for(const sel of [$("stratA"),$("stratB")]){
+    for(const k in STRATEGIES){ const o=document.createElement("option");
+      o.value=k; o.textContent=STRATEGIES[k].name; sel.appendChild(o); }
+  }
+  $("stratA").value="greedy"; $("stratB").value="profit";
+  let sim=null, playing=false, speed=1, raf=null, lastHash=null, logShown=0, buildings=[];
+
+  function readCfg(){
+    return [
+      {strategy:$("stratA").value, aggression:$("aggA").value/100, reserve:+$("reserve").value},
+      {strategy:$("stratB").value, aggression:$("aggB").value/100, reserve:+$("reserve").value}
+    ];
+  }
+  function newMatch(seed){
+    const [a,b]=readCfg();
+    sim=new BotArenaSim(seed,a,b); logShown=0; $("log").innerHTML="";
+    $("banner").style.display="none";
+    const rng=mulberry32(seed^0x9e3779b9); buildings=[];
+    for(let i=0;i<70;i++) buildings.push([Math.floor(rng()*GRID_W),Math.floor(rng()*GRID_H),0.25+rng()*0.5]);
+    flushLog(); draw(); updateScore();
+    $("hashLine").textContent="Match hash: (running) · seed "+seed;
+  }
+  function flushLog(){
+    const box=$("log");
+    while(logShown<sim.log.length){
+      const e=sim.log[logShown++];
+      const d=document.createElement("div"); if(e.cls)d.className=e.cls;
+      d.textContent="["+String(e.tick).padStart(4,"0")+"] "+e.msg; box.appendChild(d);
+    }
+    box.scrollTop=box.scrollHeight;
+  }
+  function updateScore(){
+    const [a,b]=sim.bots;
+    $("moneyA").textContent="$"+a.profit.toFixed(2);
+    $("moneyB").textContent="$"+b.profit.toFixed(2);
+    const fmt=x=>x.delivered+" delivered · "+x.missed+" missed · "+x.won+" auctions won<br>bid spend $"+
+      x.bidSpend.toFixed(2)+" · "+x.distance.toFixed(0)+" cells driven · queue "+(x.queue.length+(x.current?1:0));
+    $("statsA").innerHTML=fmt(a); $("statsB").innerHTML=fmt(b);
+  }
+  function finish(){
+    playing=false; $("btnPlay").textContent="▶ Start match";
+    const h=sim.hash();
+    $("hashLine").textContent="Match hash: "+h+" · seed "+sim.seed+" · ticks "+sim.tick;
+    const [a,b]=sim.bots, bn=$("banner");
+    bn.style.display="block";
+    bn.textContent=a.profit===b.profit?"🤝 Draw — $"+a.profit.toFixed(2)+" apiece":
+      "🏆 "+(a.profit>b.profit?"ATLAS":"VEGA")+" wins $" + Math.max(a.profit,b.profit).toFixed(2)+
+      " vs $"+Math.min(a.profit,b.profit).toFixed(2);
+    return h;
+  }
+  function draw(){
+    ctx.clearRect(0,0,cv.width,cv.height);
+    ctx.fillStyle="#0a1222"; ctx.fillRect(0,0,cv.width,cv.height);
+    ctx.fillStyle="rgba(70,95,150,.20)";
+    for(const [x,y,s] of buildings) ctx.fillRect(x*CW+3,y*CH+3,CW*s,CH*s);
+    ctx.strokeStyle="rgba(90,120,180,.16)"; ctx.lineWidth=1;
+    for(let x=0;x<=GRID_W;x++){ctx.beginPath();ctx.moveTo(x*CW,0);ctx.lineTo(x*CW,cv.height);ctx.stroke();}
+    for(let y=0;y<=GRID_H;y++){ctx.beginPath();ctx.moveTo(0,y*CH);ctx.lineTo(cv.width,y*CH);ctx.stroke();}
+    const colors=["#22d3ee","#fbbf24"];
+    for(const o of sim.orders){
+      if(!["open","assigned","picked"].includes(o.status)) continue;
+      const px=(o.px+.5)*CW,py=(o.py+.5)*CH,dx=(o.dx+.5)*CW,dy=(o.dy+.5)*CH;
+      const col=o.owner>=0?colors[o.owner]:"#e8eefc";
+      ctx.strokeStyle=col; ctx.globalAlpha=.35; ctx.setLineDash([5,5]);
+      ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(dx,py);ctx.lineTo(dx,dy);ctx.stroke();
+      ctx.setLineDash([]); ctx.globalAlpha=1;
+      if(o.status!=="picked"){ ctx.fillStyle=col; ctx.save();ctx.translate(px,py);ctx.rotate(Math.PI/4);
+        ctx.fillRect(-6,-6,12,12);ctx.restore(); }
+      ctx.beginPath();ctx.arc(dx,dy,7,0,7);ctx.fillStyle=col;ctx.fill();
+      ctx.beginPath();ctx.arc(dx,dy,3,0,7);ctx.fillStyle="#0a1222";ctx.fill();
+      const left=Math.max(0,o.deadline-sim.tick);
+      ctx.fillStyle=left<90?"#fb7185":"#cfe0ff"; ctx.font="bold 12px system-ui";
+      ctx.fillText("$"+o.payout.toFixed(0),px+9,py-8);
+    }
+    sim.bots.forEach((bot,i)=>{
+      const col=colors[i];
+      ctx.strokeStyle=col; ctx.globalAlpha=.45; ctx.lineWidth=3; ctx.beginPath();
+      bot.trail.forEach(([x,y],j)=>{const X=(x+.5)*CW,Y=(y+.5)*CH; j?ctx.lineTo(X,Y):ctx.moveTo(X,Y);});
+      ctx.stroke(); ctx.globalAlpha=1; ctx.lineWidth=1;
+      const X=(bot.x+.5)*CW,Y=(bot.y+.5)*CH;
+      ctx.fillStyle=col; ctx.shadowColor=col; ctx.shadowBlur=16;
+      ctx.beginPath(); ctx.roundRect(X-15,Y-12,30,24,7); ctx.fill(); ctx.shadowBlur=0;
+      ctx.fillStyle="#0a1222"; ctx.font="bold 13px system-ui"; ctx.textAlign="center";
+      ctx.fillText(bot.name[0],X,Y+5); ctx.textAlign="left";
+      ctx.fillStyle="#e8eefc"; ctx.font="bold 12px system-ui";
+      ctx.fillText(bot.name+" $"+bot.profit.toFixed(0),X-24,Y-20);
+      if(bot.current){ ctx.fillStyle="#93a4c7"; ctx.font="11px system-ui";
+        ctx.fillText((bot.phase==="pickup"?"→ pickup #":"→ deliver #")+bot.current.id,X-24,Y+26); }
+    });
+    ctx.fillStyle="#93a4c7"; ctx.font="13px system-ui";
+    ctx.fillText("Tick "+sim.tick+" / "+MATCH_TICKS+"   ·   seed "+sim.seed,12,cv.height-12);
+  }
+  function loop(){
+    if(!playing) return;
+    for(let i=0;i<speed;i++) sim.step();
+    flushLog(); draw(); updateScore();
+    if(sim.done){ lastHash=finish(); return; }
+    raf=requestAnimationFrame(loop);
+  }
+  $("btnPlay").onclick=()=>{
+    if(sim.done) newMatch(+$("seed").value||1);
+    playing=true; $("btnPlay").textContent="▶ Playing…"; cancelAnimationFrame(raf); loop();
+  };
+  $("btnPause").onclick=()=>{ playing=false; $("btnPlay").textContent="▶ Resume"; };
+  document.addEventListener("keydown",e=>{ // Space toggles play/pause, unless typing a seed
+    if(e.code!=="Space"||/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))return;
+    e.preventDefault(); (playing?$("btnPause"):$("btnPlay")).click();
+  });
+  $("btnSpeed").onclick=e=>{ speed=speed>=4?1:speed*2; e.target.textContent="Speed ×"+speed; };
+  $("btnFF").onclick=()=>{ playing=false; sim.runToEnd(); flushLog(); draw(); updateScore(); lastHash=finish(); };
+  $("btnReplay").onclick=()=>{
+    const prev=lastHash, seed=sim.seed;
+    newMatch(seed); sim.runToEnd(); flushLog(); draw(); updateScore();
+    const h=finish(); lastHash=h;
+    const verdict=prev===null?"(no previous finished match to compare)":
+      (prev===h?"✅ REPLAY VERIFIED — hash "+h+" matches the original match exactly.":
+                 "⚠ hash differs ("+prev+" → "+h+") — strategies/settings changed since that match.");
+    const d=document.createElement("div"); d.className="sys"; d.textContent=verdict;
+    $("log").appendChild(d); $("log").scrollTop=$("log").scrollHeight;
+  };
+  $("btnRematch").onclick=()=>{ const s=(+$("seed").value||1)+1; $("seed").value=s; playing=false; newMatch(s); };
+  $("btnSeed").onclick=()=>{ playing=false; newMatch(+$("seed").value||1); };
+  for(const [id,out,fmt] of [["aggA","aggAv",v=>(v/100).toFixed(2)+"×"],
+                             ["aggB","aggBv",v=>(v/100).toFixed(2)+"×"],
+                             ["reserve","resv",v=>"$"+v]]){
+    $(id).oninput=e=>{ $(out).textContent=fmt(+e.target.value); };
+  }
+  newMatch(+$("seed").value);
+}
+</script>
+</body>
+</html>
